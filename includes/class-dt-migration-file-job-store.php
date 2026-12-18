@@ -343,6 +343,20 @@ class Disciple_Tools_Migration_File_Job_Store {
     }
 
     /**
+     * Removes every stored job and its payload.
+     *
+     * @return void
+     */
+    public static function delete_all_jobs() : void {
+        foreach ( array_keys( self::get_registry() ) as $job_id ) {
+            if ( is_string( $job_id ) ) {
+                delete_option( self::payload_option_name( $job_id ) );
+            }
+        }
+        delete_option( self::REGISTRY_OPTION );
+    }
+
+    /**
      * Validates export block shape (same as upload handler).
      *
      * @param array $payload

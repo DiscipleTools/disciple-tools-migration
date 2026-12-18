@@ -173,6 +173,9 @@ class Disciple_Tools_Migration_Plugin {
         if ( $ts ) {
             wp_unschedule_event( $ts, 'dt_migration_prune_file_jobs' );
         }
+        if ( class_exists( 'Disciple_Tools_Migration_File_Job_Store' ) ) {
+            Disciple_Tools_Migration_File_Job_Store::delete_all_jobs();
+        }
     }
 
     /**
