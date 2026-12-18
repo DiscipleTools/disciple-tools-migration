@@ -726,23 +726,20 @@ class Disciple_Tools_Migration_Tab_Import {
 
         // If user clicked "Fetch Settings Export Preview", use stored URL + JWT.
         if ( $action === 'settings_preview' ) {
-            $remote_base_url = $settings['api']['remote_base_url'] ?? '';
-            $jwt_token       = $settings['api']['jwt_token'] ?? '';
-            $token_set_at    = (int) ( $settings['api']['jwt_token_set_at'] ?? 0 );
+            $base = Disciple_Tools_Migration_Menu::validate_remote_base_url( (string) ( $settings['api']['remote_base_url'] ?? '' ) );
+            if ( is_wp_error( $base ) ) {
+                $this->connection_error = esc_html( $base->get_error_message() );
+                return;
+            }
+            $jwt_token = Disciple_Tools_Migration_Menu::get_remote_token( $base );
 
-            if ( empty( $remote_base_url ) || empty( $jwt_token ) ) {
-                $this->connection_error = esc_html__( 'JWT token not available. Please run "Test Connection & Fetch Capabilities" first.', 'disciple-tools-migration' );
+            if ( empty( $jwt_token ) ) {
+                $this->connection_error = esc_html__( 'JWT token not available or expired. Please run "Test Connection & Fetch Capabilities" first.', 'disciple-tools-migration' );
                 return;
             }
 
-            if ( $token_set_at < ( time() - HOUR_IN_SECONDS ) ) {
-                $this->connection_error = esc_html__( 'JWT token appears to be expired. Please re-run "Test Connection & Fetch Capabilities".', 'disciple-tools-migration' );
-                return;
-            }
-
-            $base       = rtrim( $remote_base_url, '/' );
             $export_url = $base . '/wp-json/dt-migration/v1/export';
-            $export_res = wp_remote_post(
+            $export_res = Disciple_Tools_Migration_Menu::remote_post(
                 $export_url,
                 [
                     'timeout' => 30,
@@ -795,7 +792,7 @@ class Disciple_Tools_Migration_Tab_Import {
             $preview_records = [];
 
             $records_url = $base . '/wp-json/dt-migration/v1/records-preview';
-            $records_res = wp_remote_get(
+            $records_res = Disciple_Tools_Migration_Menu::remote_get(
                 $records_url,
                 [
                     'timeout' => 20,
@@ -825,15 +822,19 @@ class Disciple_Tools_Migration_Tab_Import {
             return;
         }
 
-        // Persist the remote base URL in settings for convenience.
-        $settings['api']['remote_base_url'] = $remote_base_url;
-        Disciple_Tools_Migration_Menu::update_settings( $settings );
+        $base = Disciple_Tools_Migration_Menu::validate_remote_base_url( $remote_base_url );
+        if ( is_wp_error( $base ) ) {
+            $this->connection_error = esc_html( $base->get_error_message() );
+            return;
+        }
 
-        $base = rtrim( $remote_base_url, '/' );
+        // Persist the remote base URL in settings for convenience.
+        $settings['api']['remote_base_url'] = $base;
+        Disciple_Tools_Migration_Menu::update_settings( $settings );
 
         // Step 1: obtain JWT token from Server A.
         $token_url = $base . '/wp-json/jwt-auth/v1/token';
-        $response  = wp_remote_post(
+        $response  = Disciple_Tools_Migration_Menu::remote_post(
             $token_url,
             [
                 'timeout' => 15,
@@ -863,15 +864,15 @@ class Disciple_Tools_Migration_Tab_Import {
 
         $token = (string) $body['token'];
 
-        // Persist connection details and JWT for later preview use.
-        $settings['api']['remote_base_url']  = $remote_base_url;
-        $settings['api']['jwt_token']        = $token;
-        $settings['api']['jwt_token_set_at'] = time();
+        // Persist the JWT for this user only; clear any token kept in settings by older versions.
+        Disciple_Tools_Migration_Menu::set_remote_token( $base, $token );
+        $settings['api']['jwt_token']        = '';
+        $settings['api']['jwt_token_set_at'] = 0;
         Disciple_Tools_Migration_Menu::update_settings( $settings );
 
         // Optional: validate the token.
         $validate_url = $base . '/wp-json/jwt-auth/v1/token/validate';
-        $validate     = wp_remote_post(
+        $validate     = Disciple_Tools_Migration_Menu::remote_post(
             $validate_url,
             [
                 'timeout' => 15,
@@ -900,7 +901,7 @@ class Disciple_Tools_Migration_Tab_Import {
 
         // Default action: fetch capabilities only.
         $capabilities_url = $base . '/wp-json/dt-migration/v1/capabilities';
-        $caps_response    = wp_remote_get(
+        $caps_response    = Disciple_Tools_Migration_Menu::remote_get(
             $capabilities_url,
             [
                 'timeout' => 20,

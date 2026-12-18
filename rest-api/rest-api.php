@@ -145,6 +145,10 @@ class Disciple_Tools_Migration_Endpoints {
      * @return WP_REST_Response
      */
     public function export( WP_REST_Request $request ) : WP_REST_Response {
+        if ( ! $this->migration_enabled() ) {
+            return new WP_REST_Response( [ 'message' => __( 'Migration is not enabled on this site.', 'disciple-tools-migration' ) ], 403 );
+        }
+
         $body = $request->get_json_params();
         if ( ! is_array( $body ) ) {
             $body = [];
@@ -256,6 +260,10 @@ class Disciple_Tools_Migration_Endpoints {
      * @return WP_REST_Response
      */
     public function records_preview( WP_REST_Request $request ) : WP_REST_Response {
+        if ( ! $this->migration_enabled() ) {
+            return new WP_REST_Response( [ 'message' => __( 'Migration is not enabled on this site.', 'disciple-tools-migration' ) ], 403 );
+        }
+
         if ( ! class_exists( 'Disciple_Tools_Migration_Menu' ) ) {
             return new WP_REST_Response(
                 [
@@ -387,6 +395,10 @@ class Disciple_Tools_Migration_Endpoints {
      * @return WP_REST_Response
      */
     public function records_batch( WP_REST_Request $request ) : WP_REST_Response {
+        if ( ! $this->migration_enabled() ) {
+            return new WP_REST_Response( [ 'message' => __( 'Migration is not enabled on this site.', 'disciple-tools-migration' ) ], 403 );
+        }
+
         $post_type = $request->get_param( 'post_type' );
         $offset    = (int) $request->get_param( 'offset' );
         $limit    = (int) $request->get_param( 'limit' );
@@ -488,6 +500,19 @@ class Disciple_Tools_Migration_Endpoints {
     }
 
     /**
+     * Whether the Enable Migration setting is on.
+     *
+     * @return bool
+     */
+    private function migration_enabled() : bool {
+        if ( ! class_exists( 'Disciple_Tools_Migration_Menu' ) ) {
+            return false;
+        }
+        $settings = Disciple_Tools_Migration_Menu::get_settings();
+        return ! empty( $settings['enabled'] );
+    }
+
+    /**
      * Permission callback for REST routes.
      *
      * For now this only allows authenticated users with appropriate capabilities.
@@ -507,7 +532,7 @@ class Disciple_Tools_Migration_Endpoints {
             }
         }
 
-        return $pass;
+        return $pass && dt_is_administrator();
     }
 
     /**

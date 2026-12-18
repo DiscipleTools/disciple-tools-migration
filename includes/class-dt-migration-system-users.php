@@ -20,6 +20,13 @@ class Disciple_Tools_Migration_System_Users {
      *
      * @var string[]
      */
+    /**
+     * Source site URL of the import in progress ('' when unknown).
+     *
+     * @var string
+     */
+    private static $import_source = '';
+
     private static $allowed_meta_keys = [
         'nickname',
         'first_name',
@@ -163,6 +170,15 @@ class Disciple_Tools_Migration_System_Users {
                 $norm_roles = self::normalized_roles_from_row( $row );
 
                 if ( is_multisite() && ! is_user_member_of_blog( $existing->ID, get_current_blog_id() ) ) {
+                    if ( ! current_user_can( 'manage_network_users' ) ) {
+                        return array_merge( $out, [
+                            'error' => sprintf(
+                                /* translators: %s: user login */
+                                __( 'User %s already has an account on this network. Only a network administrator can add existing network users to this site.', 'disciple-tools-migration' ),
+                                $existing->user_login
+                            ),
+                        ] );
+                    }
                     $add_err = self::add_existing_user_to_current_blog( $existing->ID, $norm_roles );
                     if ( $add_err !== null ) {
                         return array_merge( $out, [ 'error' => $add_err ] );
@@ -177,7 +193,9 @@ class Disciple_Tools_Migration_System_Users {
                     ++$out['admin_mapped'];
                 }
 
-                self::maybe_update_user_profile( $existing->ID, $row );
+                if ( current_user_can( 'edit_user', $existing->ID ) ) {
+                    self::maybe_update_user_profile( $existing->ID, $row );
+                }
                 continue;
             }
 
@@ -192,12 +210,14 @@ class Disciple_Tools_Migration_System_Users {
             }
 
             $norm_roles = self::normalized_roles_from_row( $row );
-            if ( in_array( 'administrator', $norm_roles, true ) && ! current_user_can( 'promote_users' ) ) {
+            $grant_err  = self::role_grant_error( $norm_roles );
+            if ( $grant_err !== null ) {
                 return array_merge( $out, [
                     'error' => sprintf(
-                        /* translators: 1: old user ID */
-                        __( 'Cannot create administrator account for source ID %1$d: promote_users capability required.', 'disciple-tools-migration' ),
-                        $old_id
+                        /* translators: 1: old user ID, 2: error message */
+                        __( 'Cannot create user for source ID %1$d: %2$s', 'disciple-tools-migration' ),
+                        $old_id,
+                        $grant_err
                     ),
                 ] );
             }
@@ -241,6 +261,10 @@ class Disciple_Tools_Migration_System_Users {
         if ( ! is_array( $opt ) || empty( $opt['map'] ) || ! is_array( $opt['map'] ) ) {
             return null;
         }
+        $map_source = (string) ( $opt['source_site'] ?? '' );
+        if ( self::$import_source !== '' && $map_source !== '' && ! self::same_site( $map_source, self::$import_source ) ) {
+            return null;
+        }
         $map = [];
         foreach ( $opt['map'] as $old => $new ) {
             $map[ (string) $old ] = (int) $new;
@@ -252,7 +276,7 @@ class Disciple_Tools_Migration_System_Users {
      * Remaps a source user ID to the target site user ID if known.
      *
      * @param int $source_user_id User ID from Server A export.
-     * @return int Target user ID, or original if no mapping.
+     * @return int Target user ID, or 0 if no mapping.
      */
     public static function remap_user_id( int $source_user_id ) : int {
         if ( $source_user_id <= 0 ) {
@@ -260,10 +284,36 @@ class Disciple_Tools_Migration_System_Users {
         }
         $map = self::get_stored_user_id_map();
         if ( $map === null ) {
-            return $source_user_id;
+            return 0;
         }
         $key = (string) $source_user_id;
-        return isset( $map[ $key ] ) ? $map[ $key ] : $source_user_id;
+        return isset( $map[ $key ] ) ? $map[ $key ] : 0;
+    }
+
+    /**
+     * Sets the source site URL of the import in progress, so a user map from another source is ignored.
+     *
+     * @param string $url Source site URL.
+     * @return void
+     */
+    public static function set_import_source( string $url ) : void {
+        self::$import_source = $url;
+    }
+
+    /**
+     * Whether two site URLs name the same site (scheme, www. and trailing slash ignored).
+     *
+     * @param string $a
+     * @param string $b
+     * @return bool
+     */
+    private static function same_site( string $a, string $b ) : bool {
+        $norm = static function ( string $url ) : string {
+            $host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
+            $host = preg_replace( '/^www\./', '', $host );
+            return $host . untrailingslashit( (string) wp_parse_url( $url, PHP_URL_PATH ) );
+        };
+        return $norm( $a ) === $norm( $b );
     }
 
     /**
@@ -294,9 +344,27 @@ class Disciple_Tools_Migration_System_Users {
                 if ( ! isset( $row['meta'][ $key ] ) ) {
                     continue;
                 }
-                update_user_meta( $user_id, $key, wp_unslash( $row['meta'][ $key ] ) );
+                $value = self::sanitize_profile_meta( $key, $row['meta'][ $key ] );
+                if ( null !== $value ) {
+                    update_user_meta( $user_id, $key, $value );
+                }
             }
         }
+    }
+
+    /**
+     * Sanitizes an imported profile meta value; returns null for non-scalar values.
+     *
+     * @param string $key   Meta key from $allowed_meta_keys.
+     * @param mixed  $value Value from the export.
+     * @return string|null
+     */
+    private static function sanitize_profile_meta( string $key, $value ) : ?string {
+        if ( ! is_scalar( $value ) ) {
+            return null;
+        }
+        $value = wp_unslash( (string) $value );
+        return 'description' === $key ? sanitize_textarea_field( $value ) : sanitize_text_field( $value );
     }
 
     /**
@@ -315,6 +383,37 @@ class Disciple_Tools_Migration_System_Users {
     }
 
     /**
+     * Checks that every role exists and is one the current user may grant (theme's editable_roles rules).
+     *
+     * @param string[] $roles Sanitized role slugs.
+     * @return string|null Error message, or null when all roles may be granted.
+     */
+    private static function role_grant_error( array $roles ) : ?string {
+        if ( ! function_exists( 'get_editable_roles' ) ) {
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+        }
+        $wp_roles = wp_roles();
+        $editable = get_editable_roles();
+        foreach ( $roles as $slug ) {
+            if ( ! $wp_roles->is_role( $slug ) ) {
+                return sprintf(
+                    /* translators: %s: role slug from export */
+                    __( 'Unknown or invalid role in export: %s', 'disciple-tools-migration' ),
+                    $slug
+                );
+            }
+            if ( ! isset( $editable[ $slug ] ) ) {
+                return sprintf(
+                    /* translators: %s: role slug from export */
+                    __( 'You do not have permission to assign the %s role.', 'disciple-tools-migration' ),
+                    $slug
+                );
+            }
+        }
+        return null;
+    }
+
+    /**
      * Replaces the user's roles with the given list (same rules as new-user creation).
      *
      * Avoids set_role( '' ) so the target user is never left roleless mid-import.
@@ -325,20 +424,12 @@ class Disciple_Tools_Migration_System_Users {
      */
     private static function assign_roles_to_wp_user( int $user_id, array $roles ) : ?string {
         $roles = array_values( array_filter( array_map( 'sanitize_key', $roles ) ) );
-        if ( in_array( 'administrator', $roles, true ) && ! current_user_can( 'promote_users' ) ) {
-            return __( 'You do not have permission to assign the administrator role.', 'disciple-tools-migration' );
+        $grant_err = self::role_grant_error( $roles );
+        if ( $grant_err !== null ) {
+            return $grant_err;
         }
 
         $wp_roles = wp_roles();
-        foreach ( $roles as $slug ) {
-            if ( ! $wp_roles->is_role( $slug ) ) {
-                return sprintf(
-                    /* translators: %s: role slug from export */
-                    __( 'Unknown or invalid role in export: %s', 'disciple-tools-migration' ),
-                    $slug
-                );
-            }
-        }
 
         $user = new WP_User( $user_id );
         if ( ! empty( $roles ) ) {
@@ -372,21 +463,12 @@ class Disciple_Tools_Migration_System_Users {
      */
     private static function add_existing_user_to_current_blog( int $user_id, array $roles ) : ?string {
         $roles = array_values( array_filter( array_map( 'sanitize_key', $roles ) ) );
-
-        if ( in_array( 'administrator', $roles, true ) && ! current_user_can( 'promote_users' ) ) {
-            return __( 'You do not have permission to assign the administrator role.', 'disciple-tools-migration' );
+        $grant_err = self::role_grant_error( $roles );
+        if ( $grant_err !== null ) {
+            return $grant_err;
         }
 
         $wp_roles = wp_roles();
-        foreach ( $roles as $slug ) {
-            if ( ! $wp_roles->is_role( $slug ) ) {
-                return sprintf(
-                    /* translators: %s: role slug from export */
-                    __( 'Unknown or invalid role in export: %s', 'disciple-tools-migration' ),
-                    $slug
-                );
-            }
-        }
 
         if ( empty( $roles ) ) {
             $default_role = sanitize_key( (string) get_option( 'default_role', 'subscriber' ) );
@@ -432,11 +514,9 @@ class Disciple_Tools_Migration_System_Users {
         }
 
         $norm_roles = self::normalized_roles_from_row( $row );
-        if ( in_array( 'administrator', $norm_roles, true ) && ! current_user_can( 'promote_users' ) ) {
-            return new WP_Error(
-                'no_promote',
-                __( 'You do not have permission to assign the administrator role when creating users.', 'disciple-tools-migration' )
-            );
+        $grant_err  = self::role_grant_error( $norm_roles );
+        if ( $grant_err !== null ) {
+            return new WP_Error( 'no_promote', $grant_err );
         }
 
         $password = wp_generate_password( 24, true, true );
@@ -462,8 +542,9 @@ class Disciple_Tools_Migration_System_Users {
 
         if ( ! empty( $row['meta'] ) && is_array( $row['meta'] ) ) {
             foreach ( self::$allowed_meta_keys as $key ) {
-                if ( isset( $row['meta'][ $key ] ) ) {
-                    update_user_meta( $user_id, $key, wp_unslash( $row['meta'][ $key ] ) );
+                $value = isset( $row['meta'][ $key ] ) ? self::sanitize_profile_meta( $key, $row['meta'][ $key ] ) : null;
+                if ( null !== $value ) {
+                    update_user_meta( $user_id, $key, $value );
                 }
             }
         }

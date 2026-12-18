@@ -493,9 +493,10 @@ class Disciple_Tools_Migration_Import_Engine {
      */
     public static function import_records_batch( string $post_type, array $records, int $offset = 0, bool $clear_connection_queue_first = false ) : array {
         $result = [
-            'imported' => 0,
-            'errors'   => [],
-            'fatal'    => false,
+            'imported'     => 0,
+            'imported_ids' => [],
+            'errors'       => [],
+            'fatal'        => false,
         ];
 
         if ( $clear_connection_queue_first ) {
@@ -509,6 +510,16 @@ class Disciple_Tools_Migration_Import_Engine {
         }
 
         self::ensure_post_type_registered_from_options( $post_type );
+
+        if ( ! in_array( $post_type, DT_Posts::get_post_types(), true ) ) {
+            $result['fatal']    = true;
+            $result['errors'][] = sprintf(
+                /* translators: %s: post type */
+                __( 'Unsupported record type: %s', 'disciple-tools-migration' ),
+                $post_type
+            );
+            return $result;
+        }
 
         // On first batch, delete existing posts of this type (destructive).
         if ( $offset === 0 ) {
@@ -551,6 +562,7 @@ class Disciple_Tools_Migration_Import_Engine {
                 );
             } else {
                 ++$result['imported'];
+                $result['imported_ids'][] = $post_id;
                 $comment_bundle = $record['dt_migration_comments'] ?? [];
                 if ( ! empty( $comment_bundle ) && is_array( $comment_bundle ) ) {
                     foreach ( self::import_record_comments( $post_type, $post_id, $comment_bundle ) as $cerr ) {
@@ -879,7 +891,7 @@ class Disciple_Tools_Migration_Import_Engine {
                     'user_id'    => $target_uid,
                     'post_id'    => $pid,
                     'meta_key'   => (string) ( $row['meta_key'] ?? '' ),
-                    'meta_value' => $row['meta_value'] ?? '',
+                    'meta_value' => self::safe_stored_value( $row['meta_value'] ?? '' ),
                     'date'       => $row['date'] ?? null,
                     'category'   => $row['category'] ?? null,
                 ]
@@ -890,6 +902,39 @@ class Disciple_Tools_Migration_Import_Engine {
         }
 
         return $result;
+    }
+
+    /**
+     * Returns a value safe to store raw in a column the theme reads with maybe_unserialize(): serialized data holding objects becomes ''.
+     *
+     * @param mixed $value Value from the export.
+     * @return string
+     */
+    private static function safe_stored_value( $value ) : string {
+        if ( ! is_scalar( $value ) ) {
+            return '';
+        }
+        $value = (string) $value;
+        if ( ! is_serialized( $value ) ) {
+            return $value;
+        }
+        $decoded = @unserialize( trim( $value ), [ 'allowed_classes' => false ] ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize, WordPress.PHP.NoSilencedErrors.Discouraged -- Classes disallowed; only checked and re-serialized.
+        if ( false === $decoded && 'b:0;' !== trim( $value ) ) {
+            return '';
+        }
+        $stack = [ $decoded ];
+        while ( ! empty( $stack ) ) {
+            $item = array_pop( $stack );
+            if ( is_object( $item ) ) {
+                return '';
+            }
+            if ( is_array( $item ) ) {
+                foreach ( $item as $child ) {
+                    $stack[] = $child;
+                }
+            }
+        }
+        return serialize( $decoded ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- Same format the theme stores.
     }
 
     /**
@@ -977,9 +1022,9 @@ class Disciple_Tools_Migration_Import_Engine {
                     'object_note'    => (string) ( $row['object_note'] ?? '' ),
                     'meta_id'        => isset( $row['meta_id'] ) ? (int) $row['meta_id'] : 0,
                     'meta_key'       => (string) ( $row['meta_key'] ?? '' ),
-                    'meta_value'     => (string) ( $row['meta_value'] ?? '' ),
+                    'meta_value'     => self::safe_stored_value( $row['meta_value'] ?? '' ),
                     'meta_parent'    => isset( $row['meta_parent'] ) ? (int) $row['meta_parent'] : 0,
-                    'old_value'      => (string) ( $row['old_value'] ?? '' ),
+                    'old_value'      => self::safe_stored_value( $row['old_value'] ?? '' ),
                     'field_type'     => (string) ( $row['field_type'] ?? '' ),
                 ]
             );
@@ -1172,7 +1217,8 @@ class Disciple_Tools_Migration_Import_Engine {
         }
         $source_uid = self::extract_source_user_id_from_export_user_select( $value );
         if ( $source_uid > 0 ) {
-            return Disciple_Tools_Migration_System_Users::remap_user_id( $source_uid );
+            $target_uid = Disciple_Tools_Migration_System_Users::remap_user_id( $source_uid );
+            return $target_uid > 0 ? $target_uid : '';
         }
         return self::normalize_field_value_for_import( $value );
     }
@@ -1220,6 +1266,9 @@ class Disciple_Tools_Migration_Import_Engine {
                 }
                 $new    = Disciple_Tools_Migration_System_Users::remap_user_id( $old );
                 $prefix = isset( $m[0][0] ) && $m[0][0] === '@' ? '@' : '';
+                if ( $new <= 0 ) {
+                    return $prefix . $m[1];
+                }
                 return $prefix . '[' . $m[1] . '](' . $new . ')';
             },
             $html
@@ -1253,7 +1302,7 @@ class Disciple_Tools_Migration_Import_Engine {
 
             $source_uid = isset( $row['user_id'] ) ? (int) $row['user_id'] : 0;
             $new_uid    = $source_uid > 0 ? Disciple_Tools_Migration_System_Users::remap_user_id( $source_uid ) : 0;
-            // Remap may fall back to the source ID; that user often does not exist on the target.
+            // Remap returns 0 for unmapped users, and a mapped user may no longer exist on the target.
             // wp_check_comment_data() calls get_userdata() and then ->has_cap(); false is fatal.
             if ( $new_uid > 0 ) {
                 $comment_user = get_userdata( $new_uid );

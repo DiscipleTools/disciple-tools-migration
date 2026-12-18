@@ -163,9 +163,18 @@ class Disciple_Tools_Migration_Plugin {
      */
     public static function deactivation() {
         delete_option( 'dismissed-disciple-tools-migration' );
+        $settings = get_option( 'dt_migration_settings' );
+        if ( is_array( $settings ) && ! empty( $settings['api']['jwt_token'] ) ) {
+            $settings['api']['jwt_token']        = '';
+            $settings['api']['jwt_token_set_at'] = 0;
+            update_option( 'dt_migration_settings', $settings );
+        }
         $ts = wp_next_scheduled( 'dt_migration_prune_file_jobs' );
         if ( $ts ) {
             wp_unschedule_event( $ts, 'dt_migration_prune_file_jobs' );
+        }
+        if ( class_exists( 'Disciple_Tools_Migration_File_Job_Store' ) ) {
+            Disciple_Tools_Migration_File_Job_Store::delete_all_jobs();
         }
     }
 
@@ -277,6 +286,9 @@ if ( ! function_exists( 'dt_hook_ajax_notice_handler' ) ) {
      */
     function dt_hook_ajax_notice_handler() {
         check_ajax_referer( 'wp_rest_dismiss', 'security' );
+        if ( ! current_user_can( 'manage_dt' ) ) {
+            wp_send_json_error( null, 403 );
+        }
         if ( isset( $_POST['type'] ) ) {
             $type = sanitize_text_field( wp_unslash( $_POST['type'] ) );
             update_option( 'dismissed-' . $type, true );

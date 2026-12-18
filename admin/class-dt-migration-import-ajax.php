@@ -165,26 +165,21 @@ class Disciple_Tools_Migration_Import_Ajax {
             return;
         }
 
-        $remote_url = $settings['api']['remote_base_url'] ?? '';
-        $jwt       = $settings['api']['jwt_token'] ?? '';
-        $token_at  = (int) ( $settings['api']['jwt_token_set_at'] ?? 0 );
-
-        if ( empty( $remote_url ) || empty( $jwt ) ) {
-            wp_send_json_error( [ 'message' => __( 'Not connected to Server A. Run Test Connection first.', 'disciple-tools-migration' ) ] );
+        $base = Disciple_Tools_Migration_Menu::validate_remote_base_url( (string) ( $settings['api']['remote_base_url'] ?? '' ) );
+        if ( is_wp_error( $base ) ) {
+            wp_send_json_error( [ 'message' => $base->get_error_message() ] );
         }
-
-        if ( $token_at < ( time() - HOUR_IN_SECONDS ) ) {
-            wp_send_json_error( [ 'message' => __( 'JWT token expired. Please re-run Test Connection.', 'disciple-tools-migration' ) ] );
+        $jwt = Disciple_Tools_Migration_Menu::get_remote_token( $base );
+        if ( empty( $jwt ) ) {
+            wp_send_json_error( [ 'message' => __( 'Not connected to Server A, or the connection expired. Run Test Connection first.', 'disciple-tools-migration' ) ] );
         }
-
-        $base = rtrim( $remote_url, '/' );
 
         if ( $step === 'settings' ) {
             $selected = isset( $_POST['settings_selected'] ) && is_array( $_POST['settings_selected'] )
                 ? array_map( 'sanitize_key', wp_unslash( $_POST['settings_selected'] ) )
                 : [];
 
-            $export_res = wp_remote_post(
+            $export_res = Disciple_Tools_Migration_Menu::remote_post(
                 $base . '/wp-json/dt-migration/v1/export',
                 [
                     'timeout' => 60,
@@ -226,6 +221,7 @@ class Disciple_Tools_Migration_Import_Ajax {
         }
 
         if ( $step === 'records' ) {
+            Disciple_Tools_Migration_System_Users::set_import_source( $base );
             $post_type = isset( $_POST['post_type'] ) ? sanitize_key( wp_unslash( $_POST['post_type'] ) ) : '';
             $offset    = isset( $_POST['offset'] ) ? absint( $_POST['offset'] ) : 0;
             $limit     = 50;
@@ -236,7 +232,7 @@ class Disciple_Tools_Migration_Import_Ajax {
             }
 
             if ( $init_q ) {
-                $export_res = wp_remote_post(
+                $export_res = Disciple_Tools_Migration_Menu::remote_post(
                     $base . '/wp-json/dt-migration/v1/export',
                     [
                         'timeout' => 60,
@@ -261,7 +257,7 @@ class Disciple_Tools_Migration_Import_Ajax {
                 $base . '/wp-json/dt-migration/v1/records/' . $post_type
             );
 
-            $records_res = wp_remote_get(
+            $records_res = Disciple_Tools_Migration_Menu::remote_get(
                 $records_url,
                 [
                     'timeout' => 60,
@@ -275,6 +271,15 @@ class Disciple_Tools_Migration_Import_Ajax {
 
             $code   = wp_remote_retrieve_response_code( $records_res );
             $rbody  = json_decode( (string) wp_remote_retrieve_body( $records_res ), true );
+            if ( $code < 200 || $code >= 300 || ! is_array( $rbody ) ) {
+                wp_send_json_error( [
+                    'message' => sprintf(
+                        /* translators: %d: HTTP status code */
+                        __( 'Server A returned an error (HTTP %d) for the records request.', 'disciple-tools-migration' ),
+                        (int) $code
+                    ),
+                ] );
+            }
             $recs   = $rbody['records'] ?? [];
             $pum    = $rbody['post_user_meta'] ?? [];
             $total  = (int) ( $rbody['total'] ?? 0 );
@@ -290,12 +295,7 @@ class Disciple_Tools_Migration_Import_Ajax {
             }
 
             // Apply per-user private meta returned alongside this batch.
-            $batch_post_ids = [];
-            foreach ( $recs as $rec ) {
-                if ( isset( $rec['ID'] ) ) {
-                    $batch_post_ids[] = (int) $rec['ID'];
-                }
-            }
+            $batch_post_ids = $batch_result['imported_ids'] ?? [];
             $pum_result = Disciple_Tools_Migration_Import_Engine::import_post_user_meta_for_posts(
                 is_array( $pum ) ? $pum : [],
                 $batch_post_ids
@@ -444,6 +444,7 @@ class Disciple_Tools_Migration_Import_Ajax {
 
         if ( $step === 'records' ) {
             $limit = 50;
+            Disciple_Tools_Migration_System_Users::set_import_source( (string) ( $payload['site_meta']['site_url'] ?? $export_block['system_users']['source_site'] ?? '' ) );
 
             if ( empty( $post_type ) ) {
                 wp_send_json_error( [ 'message' => __( 'Post type required.', 'disciple-tools-migration' ) ] );
@@ -482,13 +483,8 @@ class Disciple_Tools_Migration_Import_Ajax {
                 ] );
             }
 
-            // Apply per-user private meta (dt_post_user_meta) for the post IDs in this slice.
-            $slice_post_ids = [];
-            foreach ( $slice as $rec ) {
-                if ( isset( $rec['ID'] ) ) {
-                    $slice_post_ids[] = (int) $rec['ID'];
-                }
-            }
+            // Apply per-user private meta (dt_post_user_meta) for the post IDs imported from this slice.
+            $slice_post_ids = $batch_result['imported_ids'] ?? [];
             $pum_rows   = $payload['post_user_meta'][ $post_type ] ?? [];
             $pum_result = Disciple_Tools_Migration_Import_Engine::import_post_user_meta_for_posts(
                 is_array( $pum_rows ) ? $pum_rows : [],
@@ -628,21 +624,16 @@ class Disciple_Tools_Migration_Import_Ajax {
      * @return array|array{ error: string }
      */
     private function preflight_api_payload( array $settings, array $settings_map, array $records_selected_in ) : array {
-        $remote_url = $settings['api']['remote_base_url'] ?? '';
-        $jwt        = $settings['api']['jwt_token'] ?? '';
-        $token_at   = (int) ( $settings['api']['jwt_token_set_at'] ?? 0 );
-
-        if ( empty( $remote_url ) || empty( $jwt ) ) {
-            return [ 'error' => __( 'Not connected to Server A. Run Test Connection first.', 'disciple-tools-migration' ) ];
+        $base = Disciple_Tools_Migration_Menu::validate_remote_base_url( (string) ( $settings['api']['remote_base_url'] ?? '' ) );
+        if ( is_wp_error( $base ) ) {
+            return [ 'error' => $base->get_error_message() ];
+        }
+        $jwt = Disciple_Tools_Migration_Menu::get_remote_token( $base );
+        if ( empty( $jwt ) ) {
+            return [ 'error' => __( 'Not connected to Server A, or the connection expired. Run Test Connection first.', 'disciple-tools-migration' ) ];
         }
 
-        if ( $token_at < ( time() - HOUR_IN_SECONDS ) ) {
-            return [ 'error' => __( 'JWT token expired. Please re-run Test Connection.', 'disciple-tools-migration' ) ];
-        }
-
-        $base = rtrim( $remote_url, '/' );
-
-        $export_res = wp_remote_post(
+        $export_res = Disciple_Tools_Migration_Menu::remote_post(
             $base . '/wp-json/dt-migration/v1/export',
             [
                 'timeout' => 60,
@@ -670,7 +661,7 @@ class Disciple_Tools_Migration_Import_Ajax {
         $records_sample = false;
         $fetch_notes    = [];
         foreach ( $records_selected_in as $pt ) {
-            $records_res = wp_remote_get(
+            $records_res = Disciple_Tools_Migration_Menu::remote_get(
                 add_query_arg(
                     [ 'offset' => 0, 'limit' => 100 ],
                     $base . '/wp-json/dt-migration/v1/records/' . rawurlencode( $pt )

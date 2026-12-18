@@ -194,6 +194,104 @@ class Disciple_Tools_Migration_Menu {
     }
 
     /**
+     * Whether Server A may use http:// and private or reserved addresses. Defaults to WP_DEBUG.
+     *
+     * @return bool
+     */
+    public static function allow_insecure_remote(): bool {
+        return (bool) apply_filters( 'dt_migration_allow_insecure_remote', defined( 'WP_DEBUG' ) && WP_DEBUG );
+    }
+
+    /**
+     * Validates a Server A base URL.
+     *
+     * @param string $url URL entered by the admin.
+     * @return string|WP_Error Base URL without trailing slash, or an error.
+     */
+    public static function validate_remote_base_url( string $url ) {
+        $url      = esc_url_raw( trim( $url ), [ 'https', 'http' ] );
+        $parts    = wp_parse_url( $url );
+        $insecure = self::allow_insecure_remote();
+
+        if ( empty( $parts['scheme'] ) || empty( $parts['host'] ) || isset( $parts['query'] ) || isset( $parts['fragment'] ) || isset( $parts['user'] ) ) {
+            return new WP_Error( 'invalid_url', __( 'Enter the address of Server A only, for example https://example.com.', 'disciple-tools-migration' ) );
+        }
+        if ( 'https' !== $parts['scheme'] && ! $insecure ) {
+            return new WP_Error( 'insecure_url', __( 'Server A must use https://.', 'disciple-tools-migration' ) );
+        }
+        if ( ! $insecure ) {
+            $ips = gethostbynamel( $parts['host'] );
+            if ( ! wp_http_validate_url( $url ) || empty( $ips ) ) {
+                return new WP_Error( 'unsafe_url', __( 'Server A must be a public address.', 'disciple-tools-migration' ) );
+            }
+            foreach ( $ips as $ip ) {
+                if ( ! filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) ) {
+                    return new WP_Error( 'unsafe_url', __( 'Server A must be a public address.', 'disciple-tools-migration' ) );
+                }
+            }
+        }
+
+        return untrailingslashit( $url );
+    }
+
+    /**
+     * POST to Server A without following redirects.
+     *
+     * @param string $url  Full URL.
+     * @param array  $args wp_remote_post() arguments.
+     * @return array|WP_Error
+     */
+    public static function remote_post( string $url, array $args ) {
+        return wp_remote_post( $url, self::remote_args( $args ) );
+    }
+
+    /**
+     * GET from Server A without following redirects.
+     *
+     * @param string $url  Full URL.
+     * @param array  $args wp_remote_get() arguments.
+     * @return array|WP_Error
+     */
+    public static function remote_get( string $url, array $args ) {
+        return wp_remote_get( $url, self::remote_args( $args ) );
+    }
+
+    /**
+     * @param array $args HTTP request arguments.
+     * @return array
+     */
+    private static function remote_args( array $args ): array {
+        $args['redirection']        = 0;
+        $args['reject_unsafe_urls'] = ! self::allow_insecure_remote();
+        return $args;
+    }
+
+    /**
+     * Stores the current user's Server A JWT for one hour.
+     *
+     * @param string $base_url Server A base URL the token belongs to.
+     * @param string $token    JWT.
+     * @return void
+     */
+    public static function set_remote_token( string $base_url, string $token ): void {
+        set_transient( 'dt_migration_jwt_' . get_current_user_id(), [ 'url' => $base_url, 'token' => $token ], HOUR_IN_SECONDS );
+    }
+
+    /**
+     * Returns the current user's Server A JWT for the given base URL, or '' when there is none.
+     *
+     * @param string $base_url Server A base URL.
+     * @return string
+     */
+    public static function get_remote_token( string $base_url ): string {
+        $stored = get_transient( 'dt_migration_jwt_' . get_current_user_id() );
+        if ( ! is_array( $stored ) || ( $stored['url'] ?? '' ) !== $base_url ) {
+            return '';
+        }
+        return (string) ( $stored['token'] ?? '' );
+    }
+
+    /**
      * Registers Migration under the shared Extensions (D.T) menu.
      *
      * @since 0.1.0

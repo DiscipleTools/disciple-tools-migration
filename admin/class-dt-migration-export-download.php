@@ -29,7 +29,7 @@ class Disciple_Tools_Migration_Export_Download {
             wp_die( esc_html__( 'Security check failed.', 'disciple-tools-migration' ) );
         }
 
-        if ( ! current_user_can( 'manage_dt' ) ) {
+        if ( ! current_user_can( 'manage_dt' ) || ! dt_is_administrator() ) {
             wp_die( esc_html__( 'Insufficient permissions.', 'disciple-tools-migration' ) );
         }
 
