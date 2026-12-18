@@ -309,7 +309,7 @@
 
     function addStep( label, status ) {
         const cls = status === 'done' ? 'done' : ( status === 'active' ? 'active' : '' );
-        $stepList.append( '<li class="' + cls + '">' + label + '</li>' );
+        $stepList.append( $( '<li>' ).addClass( cls ).text( label ) );
     }
 
     function markStepDone( index ) {
