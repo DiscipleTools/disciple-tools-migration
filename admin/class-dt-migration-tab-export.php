@@ -48,6 +48,10 @@ class Disciple_Tools_Migration_Tab_Export {
                         <p>
                             <?php esc_html_e( 'Migration is currently disabled. Enable it on the Settings tab in order to generate exports.', 'disciple-tools-migration' ); ?>
                         </p>
+                    <?php elseif ( ! dt_is_administrator() ) : ?>
+                        <p>
+                            <?php esc_html_e( 'Only administrators can export migration data.', 'disciple-tools-migration' ); ?>
+                        </p>
                     <?php else : ?>
                         <p>
                             <?php esc_html_e( 'This site can share migration data in two ways: another Disciple.Tools site can connect over the API (preview below), or you can build a downloadable JSON package for offline transfer.', 'disciple-tools-migration' ); ?>
