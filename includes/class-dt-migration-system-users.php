@@ -192,12 +192,14 @@ class Disciple_Tools_Migration_System_Users {
             }
 
             $norm_roles = self::normalized_roles_from_row( $row );
-            if ( in_array( 'administrator', $norm_roles, true ) && ! current_user_can( 'promote_users' ) ) {
+            $grant_err  = self::role_grant_error( $norm_roles );
+            if ( $grant_err !== null ) {
                 return array_merge( $out, [
                     'error' => sprintf(
-                        /* translators: 1: old user ID */
-                        __( 'Cannot create administrator account for source ID %1$d: promote_users capability required.', 'disciple-tools-migration' ),
-                        $old_id
+                        /* translators: 1: old user ID, 2: error message */
+                        __( 'Cannot create user for source ID %1$d: %2$s', 'disciple-tools-migration' ),
+                        $old_id,
+                        $grant_err
                     ),
                 ] );
             }
@@ -315,6 +317,37 @@ class Disciple_Tools_Migration_System_Users {
     }
 
     /**
+     * Checks that every role exists and is one the current user may grant (theme's editable_roles rules).
+     *
+     * @param string[] $roles Sanitized role slugs.
+     * @return string|null Error message, or null when all roles may be granted.
+     */
+    private static function role_grant_error( array $roles ) : ?string {
+        if ( ! function_exists( 'get_editable_roles' ) ) {
+            require_once ABSPATH . 'wp-admin/includes/user.php';
+        }
+        $wp_roles = wp_roles();
+        $editable = get_editable_roles();
+        foreach ( $roles as $slug ) {
+            if ( ! $wp_roles->is_role( $slug ) ) {
+                return sprintf(
+                    /* translators: %s: role slug from export */
+                    __( 'Unknown or invalid role in export: %s', 'disciple-tools-migration' ),
+                    $slug
+                );
+            }
+            if ( ! isset( $editable[ $slug ] ) ) {
+                return sprintf(
+                    /* translators: %s: role slug from export */
+                    __( 'You do not have permission to assign the %s role.', 'disciple-tools-migration' ),
+                    $slug
+                );
+            }
+        }
+        return null;
+    }
+
+    /**
      * Replaces the user's roles with the given list (same rules as new-user creation).
      *
      * Avoids set_role( '' ) so the target user is never left roleless mid-import.
@@ -325,20 +358,12 @@ class Disciple_Tools_Migration_System_Users {
      */
     private static function assign_roles_to_wp_user( int $user_id, array $roles ) : ?string {
         $roles = array_values( array_filter( array_map( 'sanitize_key', $roles ) ) );
-        if ( in_array( 'administrator', $roles, true ) && ! current_user_can( 'promote_users' ) ) {
-            return __( 'You do not have permission to assign the administrator role.', 'disciple-tools-migration' );
+        $grant_err = self::role_grant_error( $roles );
+        if ( $grant_err !== null ) {
+            return $grant_err;
         }
 
         $wp_roles = wp_roles();
-        foreach ( $roles as $slug ) {
-            if ( ! $wp_roles->is_role( $slug ) ) {
-                return sprintf(
-                    /* translators: %s: role slug from export */
-                    __( 'Unknown or invalid role in export: %s', 'disciple-tools-migration' ),
-                    $slug
-                );
-            }
-        }
 
         $user = new WP_User( $user_id );
         if ( ! empty( $roles ) ) {
@@ -372,21 +397,12 @@ class Disciple_Tools_Migration_System_Users {
      */
     private static function add_existing_user_to_current_blog( int $user_id, array $roles ) : ?string {
         $roles = array_values( array_filter( array_map( 'sanitize_key', $roles ) ) );
-
-        if ( in_array( 'administrator', $roles, true ) && ! current_user_can( 'promote_users' ) ) {
-            return __( 'You do not have permission to assign the administrator role.', 'disciple-tools-migration' );
+        $grant_err = self::role_grant_error( $roles );
+        if ( $grant_err !== null ) {
+            return $grant_err;
         }
 
         $wp_roles = wp_roles();
-        foreach ( $roles as $slug ) {
-            if ( ! $wp_roles->is_role( $slug ) ) {
-                return sprintf(
-                    /* translators: %s: role slug from export */
-                    __( 'Unknown or invalid role in export: %s', 'disciple-tools-migration' ),
-                    $slug
-                );
-            }
-        }
 
         if ( empty( $roles ) ) {
             $default_role = sanitize_key( (string) get_option( 'default_role', 'subscriber' ) );
@@ -432,11 +448,9 @@ class Disciple_Tools_Migration_System_Users {
         }
 
         $norm_roles = self::normalized_roles_from_row( $row );
-        if ( in_array( 'administrator', $norm_roles, true ) && ! current_user_can( 'promote_users' ) ) {
-            return new WP_Error(
-                'no_promote',
-                __( 'You do not have permission to assign the administrator role when creating users.', 'disciple-tools-migration' )
-            );
+        $grant_err  = self::role_grant_error( $norm_roles );
+        if ( $grant_err !== null ) {
+            return new WP_Error( 'no_promote', $grant_err );
         }
 
         $password = wp_generate_password( 24, true, true );
