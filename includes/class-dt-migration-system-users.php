@@ -163,6 +163,15 @@ class Disciple_Tools_Migration_System_Users {
                 $norm_roles = self::normalized_roles_from_row( $row );
 
                 if ( is_multisite() && ! is_user_member_of_blog( $existing->ID, get_current_blog_id() ) ) {
+                    if ( ! current_user_can( 'manage_network_users' ) ) {
+                        return array_merge( $out, [
+                            'error' => sprintf(
+                                /* translators: %s: user login */
+                                __( 'User %s already has an account on this network. Only a network administrator can add existing network users to this site.', 'disciple-tools-migration' ),
+                                $existing->user_login
+                            ),
+                        ] );
+                    }
                     $add_err = self::add_existing_user_to_current_blog( $existing->ID, $norm_roles );
                     if ( $add_err !== null ) {
                         return array_merge( $out, [ 'error' => $add_err ] );
@@ -177,7 +186,9 @@ class Disciple_Tools_Migration_System_Users {
                     ++$out['admin_mapped'];
                 }
 
-                self::maybe_update_user_profile( $existing->ID, $row );
+                if ( current_user_can( 'edit_user', $existing->ID ) ) {
+                    self::maybe_update_user_profile( $existing->ID, $row );
+                }
                 continue;
             }
 
@@ -296,9 +307,27 @@ class Disciple_Tools_Migration_System_Users {
                 if ( ! isset( $row['meta'][ $key ] ) ) {
                     continue;
                 }
-                update_user_meta( $user_id, $key, wp_unslash( $row['meta'][ $key ] ) );
+                $value = self::sanitize_profile_meta( $key, $row['meta'][ $key ] );
+                if ( null !== $value ) {
+                    update_user_meta( $user_id, $key, $value );
+                }
             }
         }
+    }
+
+    /**
+     * Sanitizes an imported profile meta value; returns null for non-scalar values.
+     *
+     * @param string $key   Meta key from $allowed_meta_keys.
+     * @param mixed  $value Value from the export.
+     * @return string|null
+     */
+    private static function sanitize_profile_meta( string $key, $value ) : ?string {
+        if ( ! is_scalar( $value ) ) {
+            return null;
+        }
+        $value = wp_unslash( (string) $value );
+        return 'description' === $key ? sanitize_textarea_field( $value ) : sanitize_text_field( $value );
     }
 
     /**
@@ -476,8 +505,9 @@ class Disciple_Tools_Migration_System_Users {
 
         if ( ! empty( $row['meta'] ) && is_array( $row['meta'] ) ) {
             foreach ( self::$allowed_meta_keys as $key ) {
-                if ( isset( $row['meta'][ $key ] ) ) {
-                    update_user_meta( $user_id, $key, wp_unslash( $row['meta'][ $key ] ) );
+                $value = isset( $row['meta'][ $key ] ) ? self::sanitize_profile_meta( $key, $row['meta'][ $key ] ) : null;
+                if ( null !== $value ) {
+                    update_user_meta( $user_id, $key, $value );
                 }
             }
         }
