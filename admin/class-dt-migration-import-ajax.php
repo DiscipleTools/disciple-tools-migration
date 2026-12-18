@@ -275,6 +275,15 @@ class Disciple_Tools_Migration_Import_Ajax {
 
             $code   = wp_remote_retrieve_response_code( $records_res );
             $rbody  = json_decode( (string) wp_remote_retrieve_body( $records_res ), true );
+            if ( $code < 200 || $code >= 300 || ! is_array( $rbody ) ) {
+                wp_send_json_error( [
+                    'message' => sprintf(
+                        /* translators: %d: HTTP status code */
+                        __( 'Server A returned an error (HTTP %d) for the records request.', 'disciple-tools-migration' ),
+                        (int) $code
+                    ),
+                ] );
+            }
             $recs   = $rbody['records'] ?? [];
             $pum    = $rbody['post_user_meta'] ?? [];
             $total  = (int) ( $rbody['total'] ?? 0 );
@@ -290,12 +299,7 @@ class Disciple_Tools_Migration_Import_Ajax {
             }
 
             // Apply per-user private meta returned alongside this batch.
-            $batch_post_ids = [];
-            foreach ( $recs as $rec ) {
-                if ( isset( $rec['ID'] ) ) {
-                    $batch_post_ids[] = (int) $rec['ID'];
-                }
-            }
+            $batch_post_ids = $batch_result['imported_ids'] ?? [];
             $pum_result = Disciple_Tools_Migration_Import_Engine::import_post_user_meta_for_posts(
                 is_array( $pum ) ? $pum : [],
                 $batch_post_ids
@@ -482,13 +486,8 @@ class Disciple_Tools_Migration_Import_Ajax {
                 ] );
             }
 
-            // Apply per-user private meta (dt_post_user_meta) for the post IDs in this slice.
-            $slice_post_ids = [];
-            foreach ( $slice as $rec ) {
-                if ( isset( $rec['ID'] ) ) {
-                    $slice_post_ids[] = (int) $rec['ID'];
-                }
-            }
+            // Apply per-user private meta (dt_post_user_meta) for the post IDs imported from this slice.
+            $slice_post_ids = $batch_result['imported_ids'] ?? [];
             $pum_rows   = $payload['post_user_meta'][ $post_type ] ?? [];
             $pum_result = Disciple_Tools_Migration_Import_Engine::import_post_user_meta_for_posts(
                 is_array( $pum_rows ) ? $pum_rows : [],

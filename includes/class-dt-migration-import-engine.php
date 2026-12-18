@@ -493,9 +493,10 @@ class Disciple_Tools_Migration_Import_Engine {
      */
     public static function import_records_batch( string $post_type, array $records, int $offset = 0, bool $clear_connection_queue_first = false ) : array {
         $result = [
-            'imported' => 0,
-            'errors'   => [],
-            'fatal'    => false,
+            'imported'     => 0,
+            'imported_ids' => [],
+            'errors'       => [],
+            'fatal'        => false,
         ];
 
         if ( $clear_connection_queue_first ) {
@@ -509,6 +510,16 @@ class Disciple_Tools_Migration_Import_Engine {
         }
 
         self::ensure_post_type_registered_from_options( $post_type );
+
+        if ( ! in_array( $post_type, DT_Posts::get_post_types(), true ) ) {
+            $result['fatal']    = true;
+            $result['errors'][] = sprintf(
+                /* translators: %s: post type */
+                __( 'Unsupported record type: %s', 'disciple-tools-migration' ),
+                $post_type
+            );
+            return $result;
+        }
 
         // On first batch, delete existing posts of this type (destructive).
         if ( $offset === 0 ) {
@@ -551,6 +562,7 @@ class Disciple_Tools_Migration_Import_Engine {
                 );
             } else {
                 ++$result['imported'];
+                $result['imported_ids'][] = $post_id;
                 $comment_bundle = $record['dt_migration_comments'] ?? [];
                 if ( ! empty( $comment_bundle ) && is_array( $comment_bundle ) ) {
                     foreach ( self::import_record_comments( $post_type, $post_id, $comment_bundle ) as $cerr ) {
