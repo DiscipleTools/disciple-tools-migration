@@ -20,6 +20,13 @@ class Disciple_Tools_Migration_System_Users {
      *
      * @var string[]
      */
+    /**
+     * Source site URL of the import in progress ('' when unknown).
+     *
+     * @var string
+     */
+    private static $import_source = '';
+
     private static $allowed_meta_keys = [
         'nickname',
         'first_name',
@@ -254,6 +261,10 @@ class Disciple_Tools_Migration_System_Users {
         if ( ! is_array( $opt ) || empty( $opt['map'] ) || ! is_array( $opt['map'] ) ) {
             return null;
         }
+        $map_source = (string) ( $opt['source_site'] ?? '' );
+        if ( self::$import_source !== '' && $map_source !== '' && ! self::same_site( $map_source, self::$import_source ) ) {
+            return null;
+        }
         $map = [];
         foreach ( $opt['map'] as $old => $new ) {
             $map[ (string) $old ] = (int) $new;
@@ -265,7 +276,7 @@ class Disciple_Tools_Migration_System_Users {
      * Remaps a source user ID to the target site user ID if known.
      *
      * @param int $source_user_id User ID from Server A export.
-     * @return int Target user ID, or original if no mapping.
+     * @return int Target user ID, or 0 if no mapping.
      */
     public static function remap_user_id( int $source_user_id ) : int {
         if ( $source_user_id <= 0 ) {
@@ -273,10 +284,36 @@ class Disciple_Tools_Migration_System_Users {
         }
         $map = self::get_stored_user_id_map();
         if ( $map === null ) {
-            return $source_user_id;
+            return 0;
         }
         $key = (string) $source_user_id;
-        return isset( $map[ $key ] ) ? $map[ $key ] : $source_user_id;
+        return isset( $map[ $key ] ) ? $map[ $key ] : 0;
+    }
+
+    /**
+     * Sets the source site URL of the import in progress, so a user map from another source is ignored.
+     *
+     * @param string $url Source site URL.
+     * @return void
+     */
+    public static function set_import_source( string $url ) : void {
+        self::$import_source = $url;
+    }
+
+    /**
+     * Whether two site URLs name the same site (scheme, www. and trailing slash ignored).
+     *
+     * @param string $a
+     * @param string $b
+     * @return bool
+     */
+    private static function same_site( string $a, string $b ) : bool {
+        $norm = static function ( string $url ) : string {
+            $host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
+            $host = preg_replace( '/^www\./', '', $host );
+            return $host . untrailingslashit( (string) wp_parse_url( $url, PHP_URL_PATH ) );
+        };
+        return $norm( $a ) === $norm( $b );
     }
 
     /**

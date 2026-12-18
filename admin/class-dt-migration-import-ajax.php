@@ -221,6 +221,7 @@ class Disciple_Tools_Migration_Import_Ajax {
         }
 
         if ( $step === 'records' ) {
+            Disciple_Tools_Migration_System_Users::set_import_source( $base );
             $post_type = isset( $_POST['post_type'] ) ? sanitize_key( wp_unslash( $_POST['post_type'] ) ) : '';
             $offset    = isset( $_POST['offset'] ) ? absint( $_POST['offset'] ) : 0;
             $limit     = 50;
@@ -443,6 +444,7 @@ class Disciple_Tools_Migration_Import_Ajax {
 
         if ( $step === 'records' ) {
             $limit = 50;
+            Disciple_Tools_Migration_System_Users::set_import_source( (string) ( $payload['site_meta']['site_url'] ?? $export_block['system_users']['source_site'] ?? '' ) );
 
             if ( empty( $post_type ) ) {
                 wp_send_json_error( [ 'message' => __( 'Post type required.', 'disciple-tools-migration' ) ] );

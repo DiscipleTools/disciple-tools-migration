@@ -1217,7 +1217,8 @@ class Disciple_Tools_Migration_Import_Engine {
         }
         $source_uid = self::extract_source_user_id_from_export_user_select( $value );
         if ( $source_uid > 0 ) {
-            return Disciple_Tools_Migration_System_Users::remap_user_id( $source_uid );
+            $target_uid = Disciple_Tools_Migration_System_Users::remap_user_id( $source_uid );
+            return $target_uid > 0 ? $target_uid : '';
         }
         return self::normalize_field_value_for_import( $value );
     }
@@ -1265,6 +1266,9 @@ class Disciple_Tools_Migration_Import_Engine {
                 }
                 $new    = Disciple_Tools_Migration_System_Users::remap_user_id( $old );
                 $prefix = isset( $m[0][0] ) && $m[0][0] === '@' ? '@' : '';
+                if ( $new <= 0 ) {
+                    return $prefix . $m[1];
+                }
                 return $prefix . '[' . $m[1] . '](' . $new . ')';
             },
             $html
@@ -1298,7 +1302,7 @@ class Disciple_Tools_Migration_Import_Engine {
 
             $source_uid = isset( $row['user_id'] ) ? (int) $row['user_id'] : 0;
             $new_uid    = $source_uid > 0 ? Disciple_Tools_Migration_System_Users::remap_user_id( $source_uid ) : 0;
-            // Remap may fall back to the source ID; that user often does not exist on the target.
+            // Remap returns 0 for unmapped users, and a mapped user may no longer exist on the target.
             // wp_check_comment_data() calls get_userdata() and then ->has_cap(); false is fatal.
             if ( $new_uid > 0 ) {
                 $comment_user = get_userdata( $new_uid );
