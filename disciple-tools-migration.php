@@ -163,6 +163,12 @@ class Disciple_Tools_Migration_Plugin {
      */
     public static function deactivation() {
         delete_option( 'dismissed-disciple-tools-migration' );
+        $settings = get_option( 'dt_migration_settings' );
+        if ( is_array( $settings ) && ! empty( $settings['api']['jwt_token'] ) ) {
+            $settings['api']['jwt_token']        = '';
+            $settings['api']['jwt_token_set_at'] = 0;
+            update_option( 'dt_migration_settings', $settings );
+        }
         $ts = wp_next_scheduled( 'dt_migration_prune_file_jobs' );
         if ( $ts ) {
             wp_unschedule_event( $ts, 'dt_migration_prune_file_jobs' );
