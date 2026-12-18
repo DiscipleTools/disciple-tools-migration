@@ -879,7 +879,7 @@ class Disciple_Tools_Migration_Import_Engine {
                     'user_id'    => $target_uid,
                     'post_id'    => $pid,
                     'meta_key'   => (string) ( $row['meta_key'] ?? '' ),
-                    'meta_value' => $row['meta_value'] ?? '',
+                    'meta_value' => self::safe_stored_value( $row['meta_value'] ?? '' ),
                     'date'       => $row['date'] ?? null,
                     'category'   => $row['category'] ?? null,
                 ]
@@ -890,6 +890,39 @@ class Disciple_Tools_Migration_Import_Engine {
         }
 
         return $result;
+    }
+
+    /**
+     * Returns a value safe to store raw in a column the theme reads with maybe_unserialize(): serialized data holding objects becomes ''.
+     *
+     * @param mixed $value Value from the export.
+     * @return string
+     */
+    private static function safe_stored_value( $value ) : string {
+        if ( ! is_scalar( $value ) ) {
+            return '';
+        }
+        $value = (string) $value;
+        if ( ! is_serialized( $value ) ) {
+            return $value;
+        }
+        $decoded = @unserialize( trim( $value ), [ 'allowed_classes' => false ] ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize, WordPress.PHP.NoSilencedErrors.Discouraged -- Classes disallowed; only checked and re-serialized.
+        if ( false === $decoded && 'b:0;' !== trim( $value ) ) {
+            return '';
+        }
+        $stack = [ $decoded ];
+        while ( ! empty( $stack ) ) {
+            $item = array_pop( $stack );
+            if ( is_object( $item ) ) {
+                return '';
+            }
+            if ( is_array( $item ) ) {
+                foreach ( $item as $child ) {
+                    $stack[] = $child;
+                }
+            }
+        }
+        return serialize( $decoded ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- Same format the theme stores.
     }
 
     /**
@@ -977,9 +1010,9 @@ class Disciple_Tools_Migration_Import_Engine {
                     'object_note'    => (string) ( $row['object_note'] ?? '' ),
                     'meta_id'        => isset( $row['meta_id'] ) ? (int) $row['meta_id'] : 0,
                     'meta_key'       => (string) ( $row['meta_key'] ?? '' ),
-                    'meta_value'     => (string) ( $row['meta_value'] ?? '' ),
+                    'meta_value'     => self::safe_stored_value( $row['meta_value'] ?? '' ),
                     'meta_parent'    => isset( $row['meta_parent'] ) ? (int) $row['meta_parent'] : 0,
-                    'old_value'      => (string) ( $row['old_value'] ?? '' ),
+                    'old_value'      => self::safe_stored_value( $row['old_value'] ?? '' ),
                     'field_type'     => (string) ( $row['field_type'] ?? '' ),
                 ]
             );
