@@ -2,20 +2,20 @@
 # This file is distributed under the same license as the Disciple.Tools - Migrations plugin.
 msgid ""
 msgstr ""
-"Project-Id-Version: Disciple.Tools - Migrations 0.2\n"
-"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/disciple-tools-migration\n"
-"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
-"Language-Team: LANGUAGE <LL@li.org>\n"
-"MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-09-30T08:58:42+00:00\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"X-Generator: WP-CLI 2.12.0\n"
+"POT-Creation-Date: 2026-12-18T15:54:34+00:00\n"
+"Project-Id-Version: Disciple.Tools - Migrations 0.2.1\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/disciple-tools-migration\n"
 "X-Domain: disciple-tools-migration\n"
+"X-Generator: WP-CLI 3.0.1\n"
 
 #. Description of the plugin
-#: disciple-tools-migration.php
+#: disciple-tools-migration.php:5
 msgid "Export and import Disciple.Tools settings and records via REST API or downloadable JSON."
 msgstr ""
 
@@ -23,12 +23,12 @@ msgstr ""
 msgid "Disciple.Tools Community"
 msgstr ""
 
-#: disciple-tools-migration.php:241
+#: disciple-tools-migration.php:250
 msgid "'Disciple.Tools - Migrations' requires the Disciple.Tools theme. Please activate Disciple.Tools or update it to a supported version."
 msgstr ""
 
 #. translators: 1: current theme version, 2: required version
-#: disciple-tools-migration.php:245
+#: disciple-tools-migration.php:254
 #, php-format
 msgid "Current Disciple.Tools version: %1$s, required: %2$s"
 msgstr ""
@@ -45,51 +45,57 @@ msgstr ""
 msgid "This export does not include Disciple.Tools settings data, but settings were selected for import."
 msgstr ""
 
-#: includes/class-dt-migration-import-engine.php:507
-#: includes/class-dt-migration-import-engine.php:746
-#: rest-api/rest-api.php:411
+#: includes/class-dt-migration-import-engine.php:508
+#: includes/class-dt-migration-import-engine.php:758
+#: rest-api/rest-api.php:423
 msgid "DT_Posts not available."
 msgstr ""
 
+#. translators: %s: post type
 #: includes/class-dt-migration-import-engine.php:518
+#, php-format
+msgid "Unsupported record type: %s"
+msgstr ""
+
+#: includes/class-dt-migration-import-engine.php:529
 msgid "Failed to clear existing records."
 msgstr ""
 
 #. translators: 1: post type, 2: post ID, 3: error message
-#: includes/class-dt-migration-import-engine.php:547
+#: includes/class-dt-migration-import-engine.php:558
 #, php-format
 msgid "Failed to import %1$s #%2$d: %3$s"
 msgstr ""
 
 #. translators: 1: post type, 2: post ID, 3: error message
-#: includes/class-dt-migration-import-engine.php:796
+#: includes/class-dt-migration-import-engine.php:808
 #, php-format
 msgid "Failed to apply connections for %1$s #%2$d: %3$s"
 msgstr ""
 
 #. translators: 1: post ID, 2: source user ID
-#: includes/class-dt-migration-import-engine.php:869
+#: includes/class-dt-migration-import-engine.php:881
 #, php-format
 msgid "Skipped post_user_meta row (post #%1$d): no target user for source user %2$d."
 msgstr ""
 
 #. translators: 1: post ID, 2: source user ID
-#: includes/class-dt-migration-import-engine.php:957
+#: includes/class-dt-migration-import-engine.php:1002
 #, php-format
 msgid "Skipped activity log row (post #%1$d): no target user for source user %2$d."
 msgstr ""
 
 #. translators: 1: comment index, 2: post type, 3: post ID, 4: error message
-#: includes/class-dt-migration-import-engine.php:1341
+#: includes/class-dt-migration-import-engine.php:1390
 #, php-format
 msgid "Comment #%1$d on %2$s #%3$d: %4$s"
 msgstr ""
 
-#: includes/class-dt-migration-import-engine.php:1714
+#: includes/class-dt-migration-import-engine.php:1763
 msgid "Record has no title/name."
 msgstr ""
 
-#: includes/class-dt-migration-import-engine.php:1734
+#: includes/class-dt-migration-import-engine.php:1783
 msgid "Could not preserve post ID."
 msgstr ""
 
@@ -137,66 +143,74 @@ msgstr ""
 msgid "%1$s: these post IDs already exist on this site with a different post type (import may not preserve ID): %2$s"
 msgstr ""
 
-#: includes/class-dt-migration-system-users.php:135
+#: includes/class-dt-migration-system-users.php:142
 msgid "You do not have permission to run user migration on this site."
 msgstr ""
 
+#. translators: %s: user login
+#: includes/class-dt-migration-system-users.php:177
+#, php-format
+msgid "User %s already has an account on this network. Only a network administrator can add existing network users to this site."
+msgstr ""
+
 #. translators: 1: old user ID
-#: includes/class-dt-migration-system-users.php:188
+#: includes/class-dt-migration-system-users.php:206
 #, php-format
 msgid "Cannot create missing user (source ID %1$d): create_users capability required."
 msgstr ""
 
-#. translators: 1: old user ID
-#: includes/class-dt-migration-system-users.php:199
+#. translators: 1: old user ID, 2: error message
+#: includes/class-dt-migration-system-users.php:218
 #, php-format
-msgid "Cannot create administrator account for source ID %1$d: promote_users capability required."
+msgid "Cannot create user for source ID %1$d: %2$s"
 msgstr ""
 
 #. translators: 1: old user ID, 2: error message
-#: includes/class-dt-migration-system-users.php:210
+#: includes/class-dt-migration-system-users.php:230
 #, php-format
 msgid "Failed to create user for source ID %1$d: %2$s"
 msgstr ""
 
-#: includes/class-dt-migration-system-users.php:329
-#: includes/class-dt-migration-system-users.php:377
-msgid "You do not have permission to assign the administrator role."
-msgstr ""
-
 #. translators: %s: role slug from export
-#: includes/class-dt-migration-system-users.php:337
-#: includes/class-dt-migration-system-users.php:385
+#: includes/class-dt-migration-system-users.php:401
 #, php-format
 msgid "Unknown or invalid role in export: %s"
 msgstr ""
 
-#: includes/class-dt-migration-system-users.php:427
+#. translators: %s: role slug from export
+#: includes/class-dt-migration-system-users.php:408
+#, php-format
+msgid "You do not have permission to assign the %s role."
+msgstr ""
+
+#: includes/class-dt-migration-system-users.php:509
 msgid "User login and email are required."
 msgstr ""
 
-#: includes/class-dt-migration-system-users.php:431
+#: includes/class-dt-migration-system-users.php:513
 msgid "User login or email already exists."
 msgstr ""
 
-#: includes/class-dt-migration-system-users.php:438
-msgid "You do not have permission to assign the administrator role when creating users."
-msgstr ""
-
 #: rest-api/rest-api.php:109
-#: rest-api/rest-api.php:156
-#: rest-api/rest-api.php:262
+#: rest-api/rest-api.php:160
+#: rest-api/rest-api.php:270
 msgid "Migration admin menu is not available on this site."
 msgstr ""
 
-#: rest-api/rest-api.php:243
+#: rest-api/rest-api.php:149
+#: rest-api/rest-api.php:264
+#: rest-api/rest-api.php:399
+msgid "Migration is not enabled on this site."
+msgstr ""
+
+#: rest-api/rest-api.php:247
 msgid "This is a non-destructive settings export payload. Records are not included yet and nothing is applied automatically."
 msgstr ""
 
-#: rest-api/rest-api.php:307
+#: rest-api/rest-api.php:315
 msgid "Non-destructive records preview; counts only."
 msgstr ""
 
-#: rest-api/rest-api.php:398
+#: rest-api/rest-api.php:410
 msgid "Post type not allowed for migration."
 msgstr ""
